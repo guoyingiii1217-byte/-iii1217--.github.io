@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>卡通虚拟鱼缸</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Microsoft YaHei', sans-serif;
+            background-color: #0d1b2a;
+        }
+
+        /* 鱼缸背景：使用渐变色模拟深水 */
+        #aquarium-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(180deg, #1fa2ff 0%, #12d6df 50%, #006699 100%);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 控制面板：左侧半透明卡通风 */
+        #ui-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            width: 300px;
+            max-height: calc(100% - 40px);
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 16px;
+            padding: 20px;
+            color: white;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            z-index: 10;
+            overflow-y: auto;
+        }
+
+        h3 {
+            font-size: 1.2rem;
+            text-align: center;
+            border-bottom: 2px dashed rgba(255, 255, 255, 0.3);
+            padding-bottom: 8px;
+            margin-bottom: 5px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        label {
+            font-size: 0.85rem;
+            color: #e0f2fe;
+        }
+
+        input, select, button {
+            padding: 8px 12px;
+            border-radius: 8px;
+            border: none;
+            outline: none;
+            font-size: 0.9rem;
+        }
+
+        input, select {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        input::placeholder {
+            color: #cbd5e1;
+        }
+
+        select option {
+            background: #006699;
+            color: white;
+        }
+
+        button {
+            background: #f43f5e;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.1s, background-color 0.2s;
+        }
+
+        button:hover {
+            background: #e11d48;
+            transform: scale(1.02);
+        }
+
+        #add-btn {
+            background: #10b981;
+            margin-top: 5px;
+        }
+        #add-btn:hover {
+            background: #059669;
+        }
+
+        /* 鱼列表容器 */
+        #fish-list-container {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .fish-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 8px 12px;
+            border-radius: 8px;
+            border-left: 4px solid #38bdf8;
+        }
+
+        .fish-info {
+            font-size: 0.85rem;
+        }
+
+        .feed-btn {
+            font-size: 0.75rem;
+            padding: 4px 8px;
+            background: #f59e0b;
+        }
+        .feed-btn:hover {
+            background: #d97706;
+        }
+
+        /* 自定义滚动条 */
+        #ui-panel::-webkit-scrollbar {
+            width: 6px;
+        }
+        #ui-panel::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="aquarium-container">
+    <canvas id="aquarium"></canvas>
+
+    <!-- UI 控制面板 -->
+    <div id="ui-panel">
+        <h3>添加新成员</h3>
+        <div class="form-group">
+            <label for="fish-name">宠物鱼昵称</label>
+            <input type="text" id="fish-name" placeholder="起个名字吧..." maxlength="10">
+        </div>
+        <div class="form-group">
+            <label for="fish-template">鱼的体型模板</label>
+            <select id="fish-template">
+                <option value="1">胖胖球鱼 (圆形)</option>
+                <option value="2">面条长鱼 (流线型)</option>
+                <option value="3">神仙燕鱼 (三角形)</option>
+                <option value="4">呆萌鲸鱼 (大头型)</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="fish-color">颜色外观</label>
+            <select id="fish-color">
+                <option value="colored">渐变彩色</option>
+                <option value="cyber">赛博电子霓虹</option>
+                <option value="bw">极简黑白</option>
+                <option value="spotted">黄色斑点</option>
+            </select>
+        </div>
+        <button id="add-btn">丢进鱼缸 ➔</button>
+
+        <h3>鱼缸成员</h3>
+        <div id="fish-list-container">
+            <!-- 动态生成鱼列表 -->
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('aquarium');
+    const ctx = canvas.getContext('2d');
+
+    // 适配屏幕分辨率
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // 全局数据存储
+    const fishes = [];
+    const bubbles = [];
+    const foods = [];
+    const mouse = { x: -1000, y: -1000, active: false };
+
+    // 监听鼠标移动
+    window.addEventListener('mousemove', (e) => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+        mouse.active = true;
+
+        // 鼠标移动产生泡泡漩涡 (向四周旋转散开)
+        for (let i = 0; i < 3; i++) {
+            let angle = Math.random() * Math.PI * 2;
+            let speed = Math.random() * 2 + 1;
+            bubbles.push(new Bubble(
+                mouse.x, 
+                mouse.y, 
+                Math.cos(angle) * speed, 
+                Math.sin(angle) * speed - 0.5, // 略微向上漂移
+                Math.random() * 5 + 3
+            ));
+        }
+    });
+
+    window.addEventListener('mouseleave', () => {
+        mouse.active = false;
+    });
+
+    // 基础泡泡类
+    class Bubble {
+        constructor(x, y, vx, vy, size) {
+            this.x = x;
+            this.y = y;
+            this.vx = vx;
+            this.vy = vy;
+            this.size = size;
+            this.alpha = 1;
+            this.decay = Math.random() * 0.01 + 0.005;
+        }
+        update() {
+            this.x += this.vx;
+            this.y += this.vy;
+            this.alpha -= this.decay;
+        }
+        draw(ctx) {
+            ctx.save();
+            ctx.globalAlpha = this.alpha;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.stroke();
+            // 泡泡高光
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.beginPath();
+            ctx.arc(this.x - this.size * 0.3, this.y - this.size * 0.3, this.size * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    // 鱼食类
+    class Food {
+        constructor(x, targetFish) {
+            this.x = x;
+            this.y = 0;
+            this.targetFish = targetFish;
+            this.speed = 1.5;
+            this.size = 6;
+        }
+        update() {
+            this.y += this.speed;
+        }
+        draw(ctx) {
+            ctx.save();
+            ctx.fillStyle = '#f59e0b';
+            ctx.strokeStyle = '#b45309';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+        }
+    }
+
+    // 宠物鱼类
+    class Fish {
+        constructor(id, name, template, colorScheme) {
+            this.id = id;
+            this.name = name;
+            this.template = parseInt(template);
+            this.colorScheme = colorScheme;
+
+            // 初始大小与坐标
+            this.baseSize = 25;
+            this.scale = 1.0;
+            this.targetScale = 1.0;
+
+            this.x = Math.random() * (canvas.width - 200) + 100;
+            this.y = Math.random() * (canvas.height - 200) + 100;
+
+            // 速度与运动方向
+            this.vx = (Math.random() - 0.5) * 2;
+            this.vy = (Math.random() - 0.5) * 2;
+            
+            // 状态机：'swimming' (游动), 'idle' (发呆), 'eating' (寻食), 'chewing' (咀嚼动效)
+            this.state = 'swimming';
+            this.stateTimer = Math.random() * 200 + 100;
+
+            this.wiggle = 0;       // 摆动相位
+            this.wiggleSpeed = 0.15;
+
+            this.targetFood = null;
+        }
+
+        update() {
+            // 1. 体型缩放平滑过渡
+            this.scale += (this.targetScale - this.scale) * 0.05;
+
+            // 2. 尾巴摆动动画
+            this.wiggle += this.wiggleSpeed;
+
+            // 3. 鼠标躲避判定（鱼群散开）
+            if (mouse.active) {
+                let dx = this.x - mouse.x;
+                let dy = this.y - mouse.y;
+                let dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 150) {
+                    // 产生避开的冲力
+                    let force = (150 - dist) / 150;
+                    let angle = Math.atan2(dy, dx);
+                    this.vx += Math.cos(angle) * force * 4;
+                    this.vy += Math.sin(angle) * force * 4;
+                    // 加速摆动，表现惊慌
+                    this.wiggleSpeed = 0.3;
+                } else {
+                    this.wiggleSpeed = this.state === 'chewing' ? 0.4 : 0.15;
+                }
+            }
+
+            // 4. 状态行为逻辑
+            if (this.state === 'eating' && this.targetFood) {
+                // 游向食物
+                let dx = this.targetFood.x - this.x;
+                let dy = this.targetFood.y - this.y;
+                let dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist > 15) {
+                    this.vx += (dx / dist) * 0.3;
+                    this.vy += (dy / dist) * 0.3;
+                } else {
+                    // 吃到食物！触发动效变化
+                    const fIdx = foods.indexOf(this.targetFood);
+                    if (fIdx > -1) foods.splice(fIdx, 1);
+                    this.targetFood = null;
+
+                    this.state = 'chewing';
+                    this.stateTimer = 80; // 咀嚼动效持续帧数
+                    this.targetScale *= 2; // 体型增大一倍 (支持多次喂食继续变大)
+                }
+            } else if (this.state === 'chewing') {
+                // 咀嚼时快速抖动/打转
+                this.vx *= 0.8;
+                this.vy *= 0.8;
+                this.stateTimer--;
+                if (this.stateTimer <= 0) {
+                    this.state = 'swimming';
+                }
+            } else if (this.state === 'idle') {
+                // 发呆状态：几乎静止
+                this.vx *= 0.95;
+                this.vy *= 0.95;
+                this.stateTimer--;
+                if (this.stateTimer <= 0) {
+                    this.state = 'swimming';
+                    this.stateTimer = Math.random() * 200 + 100;
+                }
+            } else {
+                // 自由游动
+                this.vx += (Math.random() - 0.5) * 0.15;
+                this.vy += (Math.random() - 0.5) * 0.15;
+
+                // 随机进入发呆状态
+                if (Math.random() < 0.005) {
+                    this.state = 'idle';
+                    this.stateTimer = Math.random() * 100 + 50;
+                }
+            }
+
+            // 速度上限限制
+            let maxSpeed = this.state === 'chewing' ? 1 : 3;
+            if (mouse.active && Math.sqrt((this.x-mouse.x)**2 + (this.y-mouse.y)**2) < 150) {
+                maxSpeed = 6; // 逃跑速度
+            }
+            let speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+            if (speed > maxSpeed) {
+                this.vx = (this.vx / speed) * maxSpeed;
+                this.vy = (this.vy / speed) * maxSpeed;
+            }
+
+            // 更新坐标
+            this.x += this.vx;
+            this.y += this.vy;
+
+            // 鱼缸边缘碰撞回弹
+            const margin = 50;
+            if (this.x < margin) this.vx += 0.3;
+            if (this.x > canvas.width - margin) this.vx -= 0.3;
+            if (this.y < margin) this.vy += 0.3;
+            if (this.y > canvas.height - margin) this.vy -= 0.3;
+        }
+
+        draw(ctx) {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+
+            // 根据移动方向旋转鱼的身体（面朝游动方向）
+            let angle = Math.atan2(this.vy, this.vx);
+            ctx.rotate(angle);
+
+            // 如果向左游，垂直翻转，防止鱼倒立
+            let scaleY = 1;
+            if (Math.cos(angle) < 0) {
+                ctx.scale(1, -1);
+            }
+
+            // 应用当前缩放比例
+            ctx.scale(this.scale, scaleY * this.scale);
+
+            // 设置样式颜色
+            this.applyStyles(ctx);
+
+            // 绘制对应的卡通鱼模板
+            this.drawTemplate(ctx);
+
+            ctx.restore();
+
+            // 绘制上方名字 (保持水平，不跟随身体旋转)
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx.shadowBlur = 4;
+            ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+            ctx.textAlign = 'center';
+            // 处于嚼食或发呆状态时的上方小提示
+            let tag = '';
+            if (this.state === 'chewing') tag = ' (嗷呜~ 嗝!)';
+            if (this.state === 'idle') tag = ' (发呆中...)';
+            ctx.fillText(this.name + tag, 0, -this.baseSize * 1.5);
+            ctx.restore();
+        }
+
+        applyStyles(ctx) {
+            ctx.shadowBlur = 0; // 重置阴影
+            ctx.lineWidth = 3;
+
+            if (this.colorScheme === 'colored') {
+                // 渐变彩色
+                let grad = ctx.createLinearGradient(-30, 0, 30, 0);
+                grad.addColorStop(0, '#f43f5e');
+                grad.addColorStop(0.5, '#ec4899');
+                grad.addColorStop(1, '#3b82f6');
+                ctx.fillStyle = grad;
+                ctx.strokeStyle = '#ffffff';
+            } else if (this.colorScheme === 'cyber') {
+                // 赛博电子风 (荧光蓝身 + 霓虹粉边 + 发光)
+                ctx.fillStyle = 'rgba(6, 182, 212, 0.4)';
+                ctx.strokeStyle = '#f43f5e';
+                ctx.shadowColor = '#f43f5e';
+                ctx.shadowBlur = 12;
+            } else if (this.colorScheme === 'bw') {
+                // 黑白漫画风
+                ctx.fillStyle = '#ffffff';
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 4;
+            } else if (this.colorScheme === 'spotted') {
+                // 黄色斑点
+                ctx.fillStyle = '#f59e0b';
+                ctx.strokeStyle = '#b45309';
+            }
+        }
+
+        drawTemplate(ctx) {
+            let s = this.baseSize;
+            let w = Math.sin(this.wiggle) * 6; // 摆动幅度
+
+            switch (this.template) {
+                case 1: // 1. 胖胖球鱼 (圆形)
+                    // 尾巴
+                    ctx.beginPath();
+                    ctx.moveTo(-s, 0);
+                    ctx.quadraticCurveTo(-s * 1.6, w - s * 0.8, -s * 1.8, w - s * 0.6);
+                    ctx.lineTo(-s * 1.8, w + s * 0.6);
+                    ctx.quadraticCurveTo(-s * 1.6, w + s * 0.8, -s, 0);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // 身体
+                    ctx.beginPath();
+                    ctx.arc(0, 0, s, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // 特殊斑点 (黄色斑点模板专属)
+                    if (this.colorScheme === 'spotted') this.drawSpots(ctx, [[-5, -5, 3], [5, 5, 2.5], [-8, 4, 3.5]]);
+
+                    // 眼睛与腮红
+                    this.drawEyeAndMouth(ctx, s * 0.4, -s * 0.3);
+                    break;
+
+                case 2: // 2. 面条长鱼 (流线型)
+                    // 尾巴
+                    ctx.beginPath();
+                    ctx.moveTo(-s * 1.5, 0);
+                    ctx.lineTo(-s * 2.3, w - s * 0.4);
+                    ctx.lineTo(-s * 2.3, w + s * 0.4);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // 身体
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, s * 1.5, s * 0.6, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    if (this.colorScheme === 'spotted') this.drawSpots(ctx, [[-15, -2, 3], [0, 4, 2.5], [10, -2, 3]]);
+
+                    this.drawEyeAndMouth(ctx, s * 0.8, -s * 0.2);
+                    break;
+
+                case 3: // 3. 神仙燕鱼 (三角形/菱形)
+                    // 尾巴
+                    ctx.beginPath();
+                    ctx.moveTo(-s * 0.8, 0);
+                    ctx.lineTo(-s * 2.2, w - s * 0.8);
+                    ctx.lineTo(-s * 1.8, w);
+                    ctx.lineTo(-s * 2.2, w + s * 0.8);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // 三角形身体
+                    ctx.beginPath();
+                    ctx.moveTo(-s * 0.8, -s * 0.8);
+                    ctx.quadraticCurveTo(s * 0.2, -s * 1.2, s * 1.2, 0);
+                    ctx.quadraticCurveTo(s * 0.2, s * 1.2, -s * 0.8, s * 0.8);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+
+                    if (this.colorScheme === 'spotted') this.drawSpots(ctx, [[-10, -5, 3], [-5, 5, 3.5]]);
+
+                    this.drawEyeAndMouth(ctx, s * 0.5, -s * 0.2);
+                    break;
+
+                case 4: // 4. 呆萌鲸鱼 (大头型)
+                    // 尾巴
+                    ctx.beginPath();
+                    ctx.moveTo(-s * 1.2, 0);
+                    ctx.quadraticCurveTo(-s * 1.8, w - s * 0.5, -s * 2.0, w - s * 0.6);
+                    ctx.lineTo(-s * 2.0, w + s * 0.6);
+                    ctx.quadraticCurveTo(-s * 1.8, w + s * 0.5, -s * 1.2, 0);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // 大头身体 (前粗后细)
+                    ctx.beginPath();
+                    ctx.moveTo(s * 1.4, 0);
+                    ctx.bezierCurveTo(s * 0.8, -s * 1.1, -s * 0.5, -s * 0.7, -s * 1.2, 0);
+                    ctx.bezierCurveTo(-s * 0.5, s * 0.7, s * 0.8, s * 1.1, s * 1.4, 0);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+
+                    if (this.colorScheme === 'spotted') this.drawSpots(ctx, [[-10, 2, 4], [0, -6, 3], [5, 4, 3]]);
+
+                    this.drawEyeAndMouth(ctx, s * 0.7, -s * 0.25);
+                    break;
+            }
+        }
+
+        // 绘制黄色斑点模版专属的小点
+        drawSpots(ctx, spots) {
+            ctx.fillStyle = '#d97706'; // 深橙黄色斑点
+            for (let spot of spots) {
+                ctx.beginPath();
+                ctx.arc(spot[0], spot[1], spot[2], 0, Math.PI*2);
+                ctx.fill();
+            }
+        }
+
+        // 统一绘制可爱的卡通眼睛
+        drawEyeAndMouth(ctx, eyeX, eyeY) {
+            // 眼白
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(eyeX, eyeY, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // 眼珠
+            ctx.fillStyle = '#000000';
+            ctx.beginPath();
+            ctx.arc(eyeX + 1, eyeY, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 小腮红 (彩色、赛博、黄色模板)
+            if (this.colorScheme !== 'bw') {
+                ctx.fillStyle = 'rgba(244, 63, 94, 0.4)';
+                ctx.beginPath();
+                ctx.arc(eyeX - 1, eyeY + 6, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+    }
+
+    // 辅助背景气泡：鱼缸自动冒出的慢气泡
+    function handleBackgroundBubbles() {
+        if (Math.random() < 0.03) {
+            bubbles.push(new Bubble(
+                Math.random() * canvas.width,
+                canvas.height + 20,
+                (Math.random() - 0.5) * 0.5,
+                -(Math.random() * 1.2 + 0.5),
+                Math.random() * 4 + 2
+            ));
+        }
+    }
+
+    // UI 交互控制
+    const nameInput = document.getElementById('fish-name');
+    const templateSelect = document.getElementById('fish-template');
+    const colorSelect = document.getElementById('fish-color');
+    const addBtn = document.getElementById('add-btn');
+    const fishListContainer = document.getElementById('fish-list-container');
+
+    // 预置一些搞笑/可爱的名字
+    const defaultNames = ["大眼仔", "咕噜噜", "小柠檬", "霓虹侠", "波波", "奥利奥", "胖头鱼"];
+
+    function updateFishUI() {
+        fishListContainer.innerHTML = '';
+        fishes.forEach(fish => {
+            const item = document.createElement('div');
+            item.className = 'fish-item';
+            
+            // 显示名字和描述
+            const info = document.createElement('div');
+            info.className = 'fish-info';
+            info.innerHTML = `<strong>${fish.name}</strong><br><small style="opacity:0.7">比例: x${fish.scale.toFixed(1)}</small>`;
+
+            // 喂食按钮
+            const feedBtn = document.createElement('button');
+            feedBtn.className = 'feed-btn';
+            feedBtn.textContent = '喂食 🍩';
+            feedBtn.addEventListener('click', () => {
+                feedFish(fish);
+            });
+
+            item.appendChild(info);
+            item.appendChild(feedBtn);
+            fishListContainer.appendChild(item);
+        });
+    }
+
+    // 喂食动作
+    function feedFish(fish) {
+        // 如果已经有食物在喂，不再重复
+        if (fish.state === 'eating' || fish.state === 'chewing') return;
+
+        // 产生一个食物投落，位置在鱼的斜上方
+        const foodX = fish.x + (Math.random() - 0.5) * 100;
+        const newFood = new Food(foodX, fish);
+        foods.push(newFood);
+
+        fish.state = 'eating';
+        fish.targetFood = newFood;
+    }
+
+    // 添加新鱼
+    addBtn.addEventListener('click', () => {
+        let name = nameInput.value.trim();
+        if (!name) {
+            // 随机选一个名字
+            name = defaultNames[Math.floor(Math.random() * defaultNames.length)] + Math.floor(Math.random()*100);
+        }
+        
+        const template = templateSelect.value;
+        const color = colorSelect.value;
+        const id = Date.now().toString() + Math.random().toString();
+
+        const newFish = new Fish(id, name, template, color);
+        fishes.push(newFish);
+        
+        nameInput.value = ''; // 清空输入框
+        updateFishUI();
+    });
+
+    // 初始化放 3 条鱼进入鱼缸
+    fishes.push(new Fish("1", "波波", 1, "colored"));
+    fishes.push(new Fish("2", "赛博仔", 2, "cyber"));
+    fishes.push(new Fish("3", "香蕉皮", 4, "spotted"));
+    updateFishUI();
+
+    // 核心动画主循环
+    function animate() {
+        // 清理并重新填充渐变背景
+        let grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grad.addColorStop(0, '#1fa2ff');
+        grad.addColorStop(0.5, '#12d6df');
+        grad.addColorStop(1, '#006699');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 处理背景自发气泡
+        handleBackgroundBubbles();
+
+        // 1. 更新并绘制气泡
+        for (let i = bubbles.length - 1; i >= 0; i--) {
+            const b = bubbles[i];
+            b.update();
+            b.draw(ctx);
+            // 移除透明度小于0的气泡
+            if (b.alpha <= 0) {
+                bubbles.splice(i, 1);
+            }
+        }
+
+        // 2. 更新并绘制食物
+        for (let i = foods.length - 1; i >= 0; i--) {
+            const f = foods[i];
+            f.update();
+            f.draw(ctx);
+
+            // 如果食物掉落出屏幕底端仍未被吃掉
+            if (f.y > canvas.height) {
+                if (f.targetFish) {
+                    f.targetFish.state = 'swimming';
+                    f.targetFish.targetFood = null;
+                }
+                foods.splice(i, 1);
+            }
+        }
+
+        // 3. 更新并绘制宠物鱼
+        fishes.forEach(fish => {
+            fish.update();
+            fish.draw(ctx);
+        });
+
+        // 定期刷新面板（更新体积大小数值）
+        if (Math.random() < 0.02) {
+            updateFishUI();
+        }
+
+        requestAnimationFrame(animate);
+    }
+
+    animate();
+</script>
+
+</body>
+</html>
